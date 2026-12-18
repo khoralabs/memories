@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { SCALE_SCHEMA_STATEMENTS } from "../../core/scale-schema-sql";
 import {
   DROP_CONTENT_OUTBOX_TABLES_SQL,
   MIGRATE_CONTENT_TO_TIP_OUTBOX_SQL,
@@ -10,6 +11,7 @@ import {
   SCHEMA_VERSION_TABLE_SQL,
   TEXT_FEATURES_FTS_SQL,
 } from "./libsql-schema";
+import { backfillStateTree } from "./models/scale";
 import {
   CONTENT_BLOBS_SQL,
   CONTENT_OUTBOX_CONTENT_SHA256_INDEX_SQL,
@@ -22,7 +24,7 @@ import {
 } from "./schema";
 import { batchWriteStatements } from "./transactions";
 
-export const MEMORIES_SCHEMA_VERSION = "0.10.0";
+export const MEMORIES_SCHEMA_VERSION = "0.11.0";
 
 const NS_PREFIX_COLUMNS = [
   "ns_prefix_1",
@@ -203,6 +205,14 @@ const migrations: Migration[] = [
         .filter((s) => s.length > 0)) {
         await execSql(db.client, stmt);
       }
+    },
+  },
+  {
+    to: "0.11.0",
+    name: "001-add-scale-tables",
+    up: async (db) => {
+      await batchWriteStatements(db.client, SCALE_SCHEMA_STATEMENTS);
+      await backfillStateTree({ db, now: Date.now() });
     },
   },
 ];

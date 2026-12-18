@@ -145,8 +145,8 @@ optional **MemoriesBackendCapabilities** alongside operations (not modeled as RP
 - **MemoriesPersistenceReads** — prefetch/export; commonly implemented with Core.
 - **AppendContentOutbox** / **AppendGraphFacetOutbox** / **GetProvenanceTimestampMsForRootHex** / **ListProvenanceEvents** / **ListProvenanceChain** / **GetMemoryContentAtRootHex** / tipReplay reads — optional methods in TS (`?`).
 - **tipReplayAtRootHex** — when true, **GetMemoryGraphAtRootHex**, **GetMemoryVectorAtRootHex**, **GetProvenanceEventJsonAtRootHex** are available (TS `*Async` names).
-- **stateRootHex** — when true, **GetStateRootHex**, **GetMemoryContentAtStateRootHex**, **DiffStateRoots** (Prolly/MST snapshot identity; ADR 0002).
-- **auditCommitDag** — when true, **AppendAuditCommit**, **GetAuditCommit**, **ListAuditCommitChildren** (non-linear audit; replaces sync global `H_n` for new writes).
+- **stateRootHex** — when true, **GetStateRootHex**, **ApplyStateTreeMutations**, **GetMemoryContentAtStateRootHex**, **DiffStateRoots** (Prolly/MST snapshot identity; ADR 0002).
+- **auditCommitDag** — when true, **AppendAuditCommit**, **GetAuditCommit**, **GetAuditCommitHeadId**, **ListAuditCommitChildren** (non-linear audit alongside the linear `root_hex` chain).
 - **asyncSearchProjection** — when true, **EnqueueSearchIndexOutbox** / **DrainSearchIndexOutbox**; merge need not sync `__mem_search_meta__` inline.
 
 `multiNamespaceSearch`, `unscopedSearch`, and `asOfTimestampMsSearch` constrain search **behavior**, not operation membership.
@@ -250,10 +250,12 @@ service MemoriesPersistenceService {
         CountGraphForNamespace
         StatsGraphForNamespace
         GetStateRootHex
+        ApplyStateTreeMutations
         GetMemoryContentAtStateRootHex
         DiffStateRoots
         AppendAuditCommit
         GetAuditCommit
+        GetAuditCommitHeadId
         ListAuditCommitChildren
         EnqueueSearchIndexOutbox
         DrainSearchIndexOutbox
@@ -267,6 +269,7 @@ service MemoriesPersistenceStateRoot {
     version: "2026-11-24"
     operations: [
         GetStateRootHex
+        ApplyStateTreeMutations
         GetMemoryContentAtStateRootHex
         DiffStateRoots
     ]
@@ -280,6 +283,7 @@ service MemoriesPersistenceAuditCommits {
     operations: [
         AppendAuditCommit
         GetAuditCommit
+        GetAuditCommitHeadId
         ListAuditCommitChildren
     ]
 }
@@ -1681,8 +1685,8 @@ Append one row advancing the **linear** chain (shipped path). Must run inside **
 `event` is stored as canonical JSON in `memory_provenance.event_json`; implementations derive `root_hex`
 per `@khoralabs/memories-node/provenance`. Returns the new chain head.
 
-When `auditCommitDag` is true, prefer **AppendAuditCommit** for new writes; linear append may remain
-for migration dual-write only.
+`rootHex` is always the linear chain link, so stored pins keep their meaning. When `auditCommitDag`
+is true, the same call also appends an audit commit recording this `rootHex` (ADR 0002).
 """)
 operation AppendProvenanceEvent {
     input: AppendProvenanceEventInput
@@ -1832,6 +1836,39 @@ structure GetStateRootHexOutput {
 }
 
 @documentation("""
+Replace/upsert user-content leaves (`source_key` → `content_hash`) in the state tree and return the new root.
+`replace` (default true) drops the memory's leaves not listed. Must run inside **WithTransaction**. Gated by `stateRootHex`.
+""")
+operation ApplyStateTreeMutations {
+    input: ApplyStateTreeMutationsInput
+    output: ApplyStateTreeMutationsOutput
+}
+
+structure ApplyStateTreeMutationsInput {
+    op: MemoryOpContext
+    mutations: StateTreeMutationList
+}
+
+structure ApplyStateTreeMutationsOutput {
+    /// Absent when the tree is empty after the mutations.
+    stateRootHex: String
+}
+
+list StateTreeMutationList {
+    member: StateTreeMutation
+}
+
+structure StateTreeMutation {
+    @required
+    namespace: MemoryNamespace
+    @required
+    memoryKey: String
+    @required
+    contentHashes: StringStringMap
+    replace: Boolean
+}
+
+@documentation("""
 Per-arm content at a **state** root (tree materialization), not linear tip-outbox LWW.
 Gated by `stateRootHex`. Optional `namespace` + `memoryKey` scope the read.
 """)
@@ -1887,6 +1924,8 @@ structure AppendAuditCommitInput {
     stateRootHex: String
     @required
     event: MemoryProvenanceEvent
+    /// Linear provenance `root_hex` written in the same transaction, if any.
+    rootHex: String
 }
 
 structure AppendAuditCommitOutput {
@@ -1908,6 +1947,20 @@ structure GetAuditCommitInput {
 
 structure GetAuditCommitOutput {
     commit: MemoryAuditCommit
+}
+
+@documentation("""
+Latest audit commit id (parent for the next commit), or absent when no commits exist. Gated by `auditCommitDag`.
+""")
+operation GetAuditCommitHeadId {
+    input: GetAuditCommitHeadIdInput
+    output: GetAuditCommitHeadIdOutput
+}
+
+structure GetAuditCommitHeadIdInput {}
+
+structure GetAuditCommitHeadIdOutput {
+    commitId: String
 }
 
 @documentation("""
