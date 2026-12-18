@@ -2,6 +2,7 @@ import {
   type AuditCommitRow,
   computeAuditCommitId,
   mapAuditCommitRow,
+  SQL_AUDIT_COMMIT_HEAD,
   SQL_GET_AUDIT_COMMIT,
   SQL_INSERT_AUDIT_COMMIT,
   SQL_LIST_AUDIT_COMMIT_CHILDREN,
@@ -27,6 +28,7 @@ import {
   diffStateEntries,
   parseStateEntryKey,
   planMemoryStateEntries,
+  SQL_STATE_BACKFILL_SOURCE_MAPS,
   SQL_STATE_BUCKET_ENTRIES,
   SQL_STATE_BUCKET_ROOTS,
   SQL_STATE_DELETE_BUCKET_ROOT,
@@ -35,6 +37,7 @@ import {
   SQL_STATE_ENTRIES_BY_NAMESPACES_PREFIX,
   SQL_STATE_GET_BUCKET,
   SQL_STATE_GET_SNAPSHOT,
+  SQL_STATE_INCIDENT_EDGE_MEMORIES,
   SQL_STATE_MEMORY_SOURCE_KEYS,
   SQL_STATE_PUT_BUCKET,
   SQL_STATE_PUT_SNAPSHOT,
@@ -45,8 +48,12 @@ import {
   type StateTreeMutation,
   stateBucketOf,
   stateEntryKey,
+  stateTreeMutationsFromSourceMaps,
 } from "../../../core/state-tree";
 import type { DbCtx } from "./context";
+
+/** State-tree helpers only touch `db`, so migrations can call them without prepared statements. */
+type StateCtx = Pick<DbCtx, "db">;
 
 export function enqueueSearchIndexOutbox(
   ctx: DbCtx,
@@ -103,17 +110,20 @@ export function drainSearchIndexOutbox(
   return { drained, remaining };
 }
 
-function bucketRoots(ctx: DbCtx): Record<number, string> {
+function bucketRoots(ctx: StateCtx): Record<number, string> {
   return bucketRootsFromRows(
     ctx.db.query<{ bucket: number; rootHex: string }, []>(SQL_STATE_BUCKET_ROOTS).all(),
   );
 }
 
-export function getStateRootHex(ctx: DbCtx): string | undefined {
+export function getStateRootHex(ctx: StateCtx): string | undefined {
   return computeStateRoot(bucketRoots(ctx));
 }
 
-function rehashTouchedBuckets(ctx: DbCtx, touched: ReadonlySet<number>): { stateRootHex?: string } {
+function rehashTouchedBuckets(
+  ctx: StateCtx,
+  touched: ReadonlySet<number>,
+): { stateRootHex?: string } {
   const { db } = ctx;
   for (const bucket of touched) {
     const rows = db
@@ -140,7 +150,7 @@ function rehashTouchedBuckets(ctx: DbCtx, touched: ReadonlySet<number>): { state
 }
 
 export function applyStateTreeMutations(
-  ctx: DbCtx,
+  ctx: StateCtx,
   mutations: readonly StateTreeMutation[],
 ): { stateRootHex?: string } {
   const { db } = ctx;
@@ -171,6 +181,29 @@ export function applyStateTreeMutations(
     }
   }
   return rehashTouchedBuckets(ctx, touched);
+}
+
+/** Builds state-tree leaves from existing `source_maps` (stores written before schema 0.11.0). */
+export function backfillStateTree(ctx: StateCtx): { stateRootHex?: string } {
+  const rows = ctx.db
+    .query<{ namespace: string; memoryKey: string; sourceKey: string; valueHash: string }, []>(
+      SQL_STATE_BACKFILL_SOURCE_MAPS,
+    )
+    .all();
+  return applyStateTreeMutations(ctx, stateTreeMutationsFromSourceMaps(rows));
+}
+
+/** Drops leaves of edge memories that a node-memory clear is about to cascade-delete. */
+export function removeIncidentEdgeMemoryLeaves(ctx: StateCtx, nodeId: string): void {
+  const edgeMemories = ctx.db
+    .query<{ namespace: string; memoryKey: string }, [string, string]>(
+      SQL_STATE_INCIDENT_EDGE_MEMORIES,
+    )
+    .all(nodeId, nodeId);
+  applyStateTreeMutations(
+    ctx,
+    edgeMemories.map((m) => ({ ...m, contentHashes: {}, replace: true })),
+  );
 }
 
 /** Remap state-tree leaves when namespace paths change (ADR 0002). */
@@ -257,7 +290,12 @@ export function diffStateRoots(ctx: DbCtx, from: string, to: string): StateRootD
 
 export function appendAuditCommit(
   ctx: DbCtx,
-  input: { parents: readonly string[]; stateRootHex: string; event: MemoryProvenanceEvent },
+  input: {
+    parents: readonly string[];
+    stateRootHex: string;
+    event: MemoryProvenanceEvent;
+    rootHex?: string;
+  },
 ): { commitId: string } {
   const commitId = computeAuditCommitId(input);
   ctx.db.run(SQL_INSERT_AUDIT_COMMIT, [
@@ -266,8 +304,13 @@ export function appendAuditCommit(
     JSON.stringify(input.parents),
     input.stateRootHex,
     canonicalJson(input.event),
+    input.rootHex ?? null,
   ]);
   return { commitId };
+}
+
+export function getAuditCommitHeadId(ctx: DbCtx): string | undefined {
+  return ctx.db.query<{ commitId: string }, []>(SQL_AUDIT_COMMIT_HEAD).get()?.commitId;
 }
 
 export function getAuditCommit(ctx: DbCtx, commitId: string) {

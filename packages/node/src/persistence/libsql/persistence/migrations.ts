@@ -11,6 +11,7 @@ import {
   SCHEMA_VERSION_TABLE_SQL,
   TEXT_FEATURES_FTS_SQL,
 } from "./libsql-schema";
+import { backfillStateTree } from "./models/scale";
 import {
   CONTENT_BLOBS_SQL,
   CONTENT_OUTBOX_CONTENT_SHA256_INDEX_SQL,
@@ -209,7 +210,10 @@ const migrations: Migration[] = [
   {
     to: "0.11.0",
     name: "001-add-scale-tables",
-    statements: SCALE_SCHEMA_STATEMENTS,
+    up: async (db) => {
+      await batchWriteStatements(db.client, SCALE_SCHEMA_STATEMENTS);
+      await backfillStateTree({ db, now: Date.now() });
+    },
   },
 ];
 

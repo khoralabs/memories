@@ -772,6 +772,8 @@ structure MemoryAuditCommit {
     event: MemoryProvenanceEvent
     /// Wall-clock ms for listing/UI; not part of the commit hash unless an impl documents otherwise.
     tsCreatedMs: Long
+    /// Linear provenance `root_hex` written in the same transaction (commits from **AppendProvenanceEvent**).
+    rootHex: String
 }
 
 @documentation("""

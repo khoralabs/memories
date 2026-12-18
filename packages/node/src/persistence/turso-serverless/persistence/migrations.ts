@@ -6,6 +6,7 @@ import {
 } from "../../core/tip-outbox/schema-sql";
 import { execMultiple, execSql, queryAll, queryOne } from "./client";
 import type { TursoDatabase } from "./db";
+import { backfillStateTree } from "./models/scale";
 import {
   CONTENT_BLOBS_SQL,
   CONTENT_OUTBOX_CONTENT_SHA256_INDEX_SQL,
@@ -209,7 +210,10 @@ const migrations: Migration[] = [
   {
     to: "0.11.0",
     name: "001-add-scale-tables",
-    statements: SCALE_SCHEMA_STATEMENTS,
+    up: async (db) => {
+      await batchWriteStatements(db.batch, SCALE_SCHEMA_STATEMENTS);
+      await backfillStateTree({ db, now: Date.now() });
+    },
   },
 ];
 

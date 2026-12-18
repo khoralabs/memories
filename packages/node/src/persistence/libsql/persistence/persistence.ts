@@ -21,7 +21,6 @@ import {
   namespacePath,
   resolveNamespacePathPolicy,
 } from "../../../persistence/core/models/namespace-path";
-import { SQL_PROVENANCE_HEAD } from "../../../persistence/core/models/provenance-list-sql";
 import type {
   MemoriesPersistenceAsync,
   SourceMap,
@@ -316,6 +315,9 @@ export class MemoriesLibsqlPersistence {
       | { memoryKind: "node"; memoryId: string; nodeId: string }
       | { memoryKind: "edge"; memoryId: string; edgeId: string },
   ): Promise<void> {
+    if (input.memoryKind === "node" && this.capabilities.stateRootHex) {
+      await scale.removeIncidentEdgeMemoryLeaves(this.activeCtx(op), input.nodeId);
+    }
     await clearMemorySubtree(this.activeCtx(op), input);
   }
 
@@ -378,14 +380,17 @@ export class MemoriesLibsqlPersistence {
     event: MemoryProvenanceEvent,
   ): Promise<{ root_hex: string }> {
     const ctx = this.activeCtx(op);
-    if (!this.capabilities.auditCommitDag) return insertProvenanceRow(ctx, event);
-    const head = (await ctxQueryOne<{ root_hex: string }>(ctx, SQL_PROVENANCE_HEAD))?.root_hex;
-    const { commitId } = await this.appendAuditCommit(op, {
-      parents: head ? [head] : [],
-      stateRootHex: (await this.getStateRootHex()) ?? GENESIS_PARENT_HEX,
-      event,
-    });
-    return insertProvenanceRow(ctx, event, commitId);
+    const { root_hex } = await insertProvenanceRow(ctx, event);
+    if (this.capabilities.auditCommitDag) {
+      const parent = await scale.getAuditCommitHeadId(ctx);
+      await this.appendAuditCommit(op, {
+        parents: parent ? [parent] : [],
+        stateRootHex: (await this.getStateRootHex()) ?? GENESIS_PARENT_HEX,
+        event,
+        rootHex: root_hex,
+      });
+    }
+    return { root_hex };
   }
 
   async enqueueSearchIndexOutbox(
@@ -447,13 +452,22 @@ export class MemoriesLibsqlPersistence {
 
   async appendAuditCommit(
     op: MemoryOpContext,
-    input: { parents: readonly string[]; stateRootHex: string; event: MemoryProvenanceEvent },
+    input: {
+      parents: readonly string[];
+      stateRootHex: string;
+      event: MemoryProvenanceEvent;
+      rootHex?: string;
+    },
   ) {
     return scale.appendAuditCommit(this.activeCtx(op), input);
   }
 
   async getAuditCommit(commitId: string) {
     return scale.getAuditCommit(this.stateCtx, commitId);
+  }
+
+  async getAuditCommitHeadId() {
+    return scale.getAuditCommitHeadId(this.stateCtx);
   }
 
   async listAuditCommitChildren(parentCommitId: string) {

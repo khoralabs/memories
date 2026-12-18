@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mergeMemory } from "../../../core/index";
 import { renameNamespace } from "../../../core/models/rename-namespace";
 import { createMemoriesPersistence, openTestMemoriesDatabase } from "./index";
+import m001AddScaleTables from "./migrations/0.10.0-0.11.0/001-add-scale-tables";
 
 const merge = (
   p: ReturnType<typeof createMemoriesPersistence>,
@@ -49,5 +50,30 @@ describe("state tree (sqlite)", () => {
       { sourceKey: "alpha", text: "x" },
     ]);
     expect(renamed.getMemoryContentAtStateRootHex?.(root as string, "old/path", "one")).toEqual([]);
+  });
+
+  test("0.11.0 migration backfills the state tree from existing source maps", () => {
+    const db = openTestMemoriesDatabase();
+    const migrated = createMemoriesPersistence(db);
+    merge(migrated, "one", "x");
+    merge(migrated, "two", "y", "other/ns");
+    const expected = migrated.getStateRootHex();
+    expect(expected).toBeDefined();
+
+    for (const table of [
+      "memory_state_entries",
+      "memory_state_bucket_roots",
+      "memory_state_buckets",
+      "memory_state_snapshots",
+    ]) {
+      db.run(`DROP TABLE ${table}`);
+    }
+    m001AddScaleTables.up(db);
+
+    expect(migrated.getStateRootHex()).toBe(expected);
+    const fresh = createMemoriesPersistence(openTestMemoriesDatabase());
+    merge(fresh, "two", "y", "other/ns");
+    merge(fresh, "one", "x");
+    expect(migrated.getStateRootHex()).toBe(fresh.getStateRootHex());
   });
 });

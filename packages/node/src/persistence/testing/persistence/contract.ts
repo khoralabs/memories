@@ -12,8 +12,10 @@ import type {
   MemoryOpContext,
 } from "../../../persistence/core/persistence";
 import { resolveMemoriesBackendCapabilities } from "../../../persistence/core/persistence";
-import { computeSourceMapContentHash } from "../../../persistence/core/provenance";
-import { expectedProvenanceRoot } from "./expected-provenance-root";
+import {
+  computeSourceMapContentHash,
+  nextProvenanceRoot,
+} from "../../../persistence/core/provenance";
 
 export type MemoriesPersistenceContractFactory = () =>
   | MemoriesPersistenceAsync
@@ -247,7 +249,7 @@ export function runMemoriesPersistenceContractTests(
             alpha: computeSourceMapContentHash({ text: "hello" }),
           },
         };
-        expect(head).toBe(await expectedProvenanceRoot(persistence, parent, event));
+        expect(head).toBe(nextProvenanceRoot(parent, event).root_hex);
       });
 
       test("delete advances chain; duplicate delete does not change head", async () => {
@@ -277,9 +279,7 @@ export function runMemoriesPersistenceContractTests(
           memory_id: ids.memory(namespace, key),
         };
         const afterDelete = await persistence.getProvenanceHeadRootHex();
-        expect(afterDelete).toBe(
-          await expectedProvenanceRoot(persistence, afterMerge, deleteEvent),
-        );
+        expect(afterDelete).toBe(nextProvenanceRoot(afterMerge, deleteEvent).root_hex);
 
         await deleteMemoryAsync({ persistence }, { namespace, key });
         expect(await persistence.getProvenanceHeadRootHex()).toBe(afterDelete);
@@ -322,9 +322,7 @@ export function runMemoriesPersistenceContractTests(
           memory_id: ids.memory(namespace, key),
         };
         const afterSuppress = await persistence.getProvenanceHeadRootHex();
-        expect(afterSuppress).toBe(
-          await expectedProvenanceRoot(persistence, afterMerge, suppressEvent),
-        );
+        expect(afterSuppress).toBe(nextProvenanceRoot(afterMerge, suppressEvent).root_hex);
         expect(await persistence.isMemorySuppressed(ids.memory(namespace, key))).toBe(true);
         expect(await persistence.findMemoryIdByKey(namespace, key)).toBeDefined();
 
@@ -346,9 +344,7 @@ export function runMemoriesPersistenceContractTests(
           memory_id: ids.memory(namespace, key),
         };
         const afterUnsuppress = await persistence.getProvenanceHeadRootHex();
-        expect(afterUnsuppress).toBe(
-          await expectedProvenanceRoot(persistence, afterSuppress, unsuppressEvent),
-        );
+        expect(afterUnsuppress).toBe(nextProvenanceRoot(afterSuppress, unsuppressEvent).root_hex);
         expect(await persistence.isMemorySuppressed(ids.memory(namespace, key))).toBe(false);
 
         const restoredHits = await searchAsync(
@@ -431,7 +427,7 @@ export function runMemoriesPersistenceContractTests(
         });
 
         expect(await persistence.getProvenanceHeadRootHex()).toBe(
-          await expectedProvenanceRoot(persistence, parent, event),
+          nextProvenanceRoot(parent, event).root_hex,
         );
       });
 
@@ -606,9 +602,9 @@ export function runMemoriesPersistenceContractTests(
         if (!resolveMemoriesBackendCapabilities(persistence).auditCommitDag) return;
         const namespace = uniqueNs("contract/audit");
         await mergeAlpha(persistence, namespace, "a");
-        const first = (await persistence.getProvenanceHeadRootHex()) as string;
+        const first = (await persistence.getAuditCommitHeadId?.()) as string;
         await mergeAlpha(persistence, namespace, "b");
-        const second = (await persistence.getProvenanceHeadRootHex()) as string;
+        const second = (await persistence.getAuditCommitHeadId?.()) as string;
 
         const commit = await persistence.getAuditCommit?.(second);
         expect(commit?.parents).toEqual([first]);
@@ -616,6 +612,64 @@ export function runMemoriesPersistenceContractTests(
         expect(commit?.event.kind).toBe("MERGE_MEMORY");
         const children = await persistence.listAuditCommitChildren?.(first);
         expect(children?.map((c) => c.commitId)).toEqual([second]);
+      });
+
+      test("root_hex stays the linear chain link; audit commit records it separately", async () => {
+        const persistence = await create();
+        if (!resolveMemoriesBackendCapabilities(persistence).auditCommitDag) return;
+        const namespace = uniqueNs("contract/audit-root");
+        await mergeAlpha(persistence, namespace, "a");
+        const parent = await persistence.getProvenanceHeadRootHex();
+        await mergeAlpha(persistence, namespace, "b");
+        const head = await persistence.getProvenanceHeadRootHex();
+
+        const commit = await persistence.getAuditCommit?.(
+          (await persistence.getAuditCommitHeadId?.()) as string,
+        );
+        expect(head).toBe(nextProvenanceRoot(parent, commit?.event as never).root_hex);
+        expect(commit?.rootHex).toBe(head);
+        expect(commit?.commitId).not.toBe(head);
+      });
+
+      test("deleting a node removes cascaded edge-memory leaves from the state tree", async () => {
+        const persistence = await create();
+        const caps = resolveMemoriesBackendCapabilities(persistence);
+        if (!caps.stateRootHex || !caps.graphIndex) return;
+        const namespace = uniqueNs("contract/state-edge");
+        await mergeAlpha(persistence, namespace, "from", "from");
+        await mergeAlpha(persistence, namespace, "to", "to");
+        const withoutEdge = await persistence.getStateRootHex?.();
+        await mergeMemoryAsync(
+          { persistence },
+          {
+            kind: "edge",
+            key: "link",
+            namespace: namespacePath(namespace),
+            edge: {
+              from_memory_id: ids.memory(namespace, "from"),
+              to_memory_id: ids.memory(namespace, "to"),
+              label: { kind: "rel", props: {} },
+            },
+            content: [{ key: "alpha", text: "edge body" }],
+          },
+        );
+        expect(await persistence.getStateRootHex?.()).not.toBe(withoutEdge);
+
+        await deleteMemoryAsync({ persistence }, { namespace, key: "from" });
+        await mergeAlpha(persistence, namespace, "from", "from");
+        expect(await persistence.getStateRootHex?.()).toBe(withoutEdge);
+      });
+
+      test("suppress and unsuppress leave the state root unchanged", async () => {
+        const persistence = await create();
+        if (!resolveMemoriesBackendCapabilities(persistence).stateRootHex) return;
+        const namespace = uniqueNs("contract/state-suppress");
+        await mergeAlpha(persistence, namespace, "mem");
+        const root = await persistence.getStateRootHex?.();
+        await suppressMemoryAsync({ persistence }, { namespace, key: "mem" });
+        expect(await persistence.getStateRootHex?.()).toBe(root);
+        await unsuppressMemoryAsync({ persistence }, { namespace, key: "mem" });
+        expect(await persistence.getStateRootHex?.()).toBe(root);
       });
 
       test("search index outbox is drained after merge; enqueue + drain round-trips", async () => {

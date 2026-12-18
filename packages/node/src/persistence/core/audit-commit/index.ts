@@ -25,13 +25,17 @@ CREATE TABLE IF NOT EXISTS "memory_audit_commits" (
   "_ts_created" REAL NOT NULL,
   "parents_json" TEXT NOT NULL,
   "state_root_hex" TEXT NOT NULL,
-  "event_json" TEXT NOT NULL
+  "event_json" TEXT NOT NULL,
+  "root_hex" TEXT
 );
 `.trim();
 
-export const SQL_INSERT_AUDIT_COMMIT = `INSERT INTO memory_audit_commits (commit_id, _ts_created, parents_json, state_root_hex, event_json) VALUES (?, ?, ?, ?, ?)`;
+export const SQL_INSERT_AUDIT_COMMIT = `INSERT INTO memory_audit_commits (commit_id, _ts_created, parents_json, state_root_hex, event_json, root_hex) VALUES (?, ?, ?, ?, ?, ?)`;
 
-const AUDIT_COMMIT_COLS = `commit_id AS commitId, _ts_created AS tsCreatedMs, parents_json AS parentsJson, state_root_hex AS stateRootHex, event_json AS eventJson`;
+const AUDIT_COMMIT_COLS = `commit_id AS commitId, _ts_created AS tsCreatedMs, parents_json AS parentsJson, state_root_hex AS stateRootHex, event_json AS eventJson, root_hex AS rootHex`;
+
+/** Latest audit commit id (parent for the next commit); empty table → no row. */
+export const SQL_AUDIT_COMMIT_HEAD = `SELECT commit_id AS commitId FROM memory_audit_commits ORDER BY _ts_created DESC, rowid DESC LIMIT 1`;
 
 export const SQL_GET_AUDIT_COMMIT = `SELECT ${AUDIT_COMMIT_COLS} FROM memory_audit_commits WHERE commit_id = ?`;
 
@@ -43,6 +47,7 @@ export type AuditCommitRow = {
   parentsJson: string;
   stateRootHex: string;
   eventJson: string;
+  rootHex: string | null;
 };
 
 export function mapAuditCommitRow(r: AuditCommitRow) {
@@ -52,5 +57,6 @@ export function mapAuditCommitRow(r: AuditCommitRow) {
     stateRootHex: r.stateRootHex,
     event: JSON.parse(r.eventJson) as MemoryProvenanceEvent,
     tsCreatedMs: Number(r.tsCreatedMs),
+    ...(r.rootHex !== null ? { rootHex: r.rootHex } : {}),
   };
 }

@@ -21,6 +21,7 @@ type ScaleOptionalMethods =
   | "getMemoryContentAtStateRootHex"
   | "diffStateRoots"
   | "getAuditCommit"
+  | "getAuditCommitHeadId"
   | "listAuditCommitChildren";
 
 type AsyncOptional<F> = F extends (...args: infer A) => infer R

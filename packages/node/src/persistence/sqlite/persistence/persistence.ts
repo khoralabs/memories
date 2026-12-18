@@ -283,6 +283,9 @@ export class MemoriesPersistence implements IMemoriesPersistence {
       | { memoryKind: "node"; memoryId: string; nodeId: string }
       | { memoryKind: "edge"; memoryId: string; edgeId: string },
   ): void {
+    if (input.memoryKind === "node" && this.capabilities.stateRootHex) {
+      scale.removeIncidentEdgeMemoryLeaves(this.ctx(op), input.nodeId);
+    }
     clearMemorySubtree(this.ctx(op), input);
   }
 
@@ -340,14 +343,17 @@ export class MemoriesPersistence implements IMemoriesPersistence {
   }
 
   appendProvenanceEvent(op: MemoryOpContext, event: MemoryProvenanceEvent): { root_hex: string } {
-    if (!this.capabilities.auditCommitDag) return insertProvenanceRow(this.ctx(op), event);
-    const head = this.getProvenanceHeadRootHex();
-    const { commitId } = this.appendAuditCommit(op, {
-      parents: head ? [head] : [],
-      stateRootHex: this.getStateRootHex() ?? GENESIS_PARENT_HEX,
-      event,
-    });
-    return insertProvenanceRow(this.ctx(op), event, commitId);
+    const { root_hex } = insertProvenanceRow(this.ctx(op), event);
+    if (this.capabilities.auditCommitDag) {
+      const parent = this.getAuditCommitHeadId();
+      this.appendAuditCommit(op, {
+        parents: parent ? [parent] : [],
+        stateRootHex: this.getStateRootHex() ?? GENESIS_PARENT_HEX,
+        event,
+        rootHex: root_hex,
+      });
+    }
+    return { root_hex };
   }
 
   enqueueSearchIndexOutbox(
@@ -394,13 +400,22 @@ export class MemoriesPersistence implements IMemoriesPersistence {
 
   appendAuditCommit(
     op: MemoryOpContext,
-    input: { parents: readonly string[]; stateRootHex: string; event: MemoryProvenanceEvent },
+    input: {
+      parents: readonly string[];
+      stateRootHex: string;
+      event: MemoryProvenanceEvent;
+      rootHex?: string;
+    },
   ) {
     return scale.appendAuditCommit(this.ctx(op), input);
   }
 
   getAuditCommit(commitId: string) {
     return scale.getAuditCommit(this.readCtx(), commitId);
+  }
+
+  getAuditCommitHeadId(): string | undefined {
+    return scale.getAuditCommitHeadId(this.readCtx());
   }
 
   listAuditCommitChildren(parentCommitId: string) {

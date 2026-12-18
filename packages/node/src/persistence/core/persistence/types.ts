@@ -34,6 +34,8 @@ export type MemoryAuditCommit = {
   stateRootHex: string;
   event: MemoryProvenanceEvent;
   tsCreatedMs: number;
+  /** Linear provenance `root_hex` written in the same transaction, when the commit came from `appendProvenanceEvent`. */
+  rootHex?: string;
 };
 
 /** Timestamp context for writes and validators that use `_ts_created`. */
@@ -462,10 +464,18 @@ export interface MemoriesMutationCore {
     mutations: readonly StateTreeMutation[],
   ): { stateRootHex?: string };
 
-  /** Append an audit commit row (needs `auditCommitDag`). Same tx as the mutation. */
+  /**
+   * Append an audit commit row (needs `auditCommitDag`). Same tx as the mutation.
+   * `rootHex` pairs the commit with the linear provenance row it was recorded alongside.
+   */
   appendAuditCommit?(
     op: MemoryOpContext,
-    input: { parents: readonly string[]; stateRootHex: string; event: MemoryProvenanceEvent },
+    input: {
+      parents: readonly string[];
+      stateRootHex: string;
+      event: MemoryProvenanceEvent;
+      rootHex?: string;
+    },
   ): { commitId: string };
 
   /** Latest provenance chain head (`root_hex`), or `undefined` if empty. */
@@ -474,7 +484,9 @@ export interface MemoriesMutationCore {
   /**
    * Append one provenance row advancing the linear chain. Must run inside {@link withTransaction}.
    * Stores canonical JSON of `event` in `memory_provenance.event_json`.
-   * Returns the new chain head `root_hex`.
+   * Returns the new chain head `root_hex`, which is always the linear chain link
+   * (`nextProvenanceRoot`). With `auditCommitDag`, adapters also append an audit commit that
+   * records this `root_hex`; the commit id is never stored as `root_hex` (ADR 0002).
    */
   appendProvenanceEvent(op: MemoryOpContext, event: MemoryProvenanceEvent): { root_hex: string };
 
@@ -815,6 +827,9 @@ export interface MemoriesPersistenceReads {
   diffStateRoots?(fromStateRootHex: string, toStateRootHex: string): StateRootDiffEntry[];
 
   getAuditCommit?(commitId: string): MemoryAuditCommit | undefined;
+
+  /** Latest audit commit id, or `undefined` when no commits exist (needs `auditCommitDag`). */
+  getAuditCommitHeadId?(): string | undefined;
 
   listAuditCommitChildren?(parentCommitId: string): MemoryAuditCommit[];
 

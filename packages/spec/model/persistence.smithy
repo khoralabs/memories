@@ -146,7 +146,7 @@ optional **MemoriesBackendCapabilities** alongside operations (not modeled as RP
 - **AppendContentOutbox** / **AppendGraphFacetOutbox** / **GetProvenanceTimestampMsForRootHex** / **ListProvenanceEvents** / **ListProvenanceChain** / **GetMemoryContentAtRootHex** / tipReplay reads — optional methods in TS (`?`).
 - **tipReplayAtRootHex** — when true, **GetMemoryGraphAtRootHex**, **GetMemoryVectorAtRootHex**, **GetProvenanceEventJsonAtRootHex** are available (TS `*Async` names).
 - **stateRootHex** — when true, **GetStateRootHex**, **ApplyStateTreeMutations**, **GetMemoryContentAtStateRootHex**, **DiffStateRoots** (Prolly/MST snapshot identity; ADR 0002).
-- **auditCommitDag** — when true, **AppendAuditCommit**, **GetAuditCommit**, **ListAuditCommitChildren** (non-linear audit; replaces sync global `H_n` for new writes).
+- **auditCommitDag** — when true, **AppendAuditCommit**, **GetAuditCommit**, **GetAuditCommitHeadId**, **ListAuditCommitChildren** (non-linear audit alongside the linear `root_hex` chain).
 - **asyncSearchProjection** — when true, **EnqueueSearchIndexOutbox** / **DrainSearchIndexOutbox**; merge need not sync `__mem_search_meta__` inline.
 
 `multiNamespaceSearch`, `unscopedSearch`, and `asOfTimestampMsSearch` constrain search **behavior**, not operation membership.
@@ -255,6 +255,7 @@ service MemoriesPersistenceService {
         DiffStateRoots
         AppendAuditCommit
         GetAuditCommit
+        GetAuditCommitHeadId
         ListAuditCommitChildren
         EnqueueSearchIndexOutbox
         DrainSearchIndexOutbox
@@ -282,6 +283,7 @@ service MemoriesPersistenceAuditCommits {
     operations: [
         AppendAuditCommit
         GetAuditCommit
+        GetAuditCommitHeadId
         ListAuditCommitChildren
     ]
 }
@@ -1683,8 +1685,8 @@ Append one row advancing the **linear** chain (shipped path). Must run inside **
 `event` is stored as canonical JSON in `memory_provenance.event_json`; implementations derive `root_hex`
 per `@khoralabs/memories-node/provenance`. Returns the new chain head.
 
-When `auditCommitDag` is true, prefer **AppendAuditCommit** for new writes; linear append may remain
-for migration dual-write only.
+`rootHex` is always the linear chain link, so stored pins keep their meaning. When `auditCommitDag`
+is true, the same call also appends an audit commit recording this `rootHex` (ADR 0002).
 """)
 operation AppendProvenanceEvent {
     input: AppendProvenanceEventInput
@@ -1922,6 +1924,8 @@ structure AppendAuditCommitInput {
     stateRootHex: String
     @required
     event: MemoryProvenanceEvent
+    /// Linear provenance `root_hex` written in the same transaction, if any.
+    rootHex: String
 }
 
 structure AppendAuditCommitOutput {
@@ -1943,6 +1947,20 @@ structure GetAuditCommitInput {
 
 structure GetAuditCommitOutput {
     commit: MemoryAuditCommit
+}
+
+@documentation("""
+Latest audit commit id (parent for the next commit), or absent when no commits exist. Gated by `auditCommitDag`.
+""")
+operation GetAuditCommitHeadId {
+    input: GetAuditCommitHeadIdInput
+    output: GetAuditCommitHeadIdOutput
+}
+
+structure GetAuditCommitHeadIdInput {}
+
+structure GetAuditCommitHeadIdOutput {
+    commitId: String
 }
 
 @documentation("""

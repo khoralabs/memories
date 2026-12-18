@@ -146,6 +146,39 @@ export const SQL_STATE_BUCKET_ROOTS = `SELECT bucket, root_hex AS rootHex FROM m
 export const SQL_STATE_PUT_SNAPSHOT = `INSERT OR IGNORE INTO memory_state_snapshots (state_root_hex, bucket_roots_json) VALUES (?, ?)`;
 export const SQL_STATE_GET_SNAPSHOT = `SELECT bucket_roots_json AS json FROM memory_state_snapshots WHERE state_root_hex = ?`;
 export const SQL_STATE_GET_BUCKET = `SELECT entries_json AS json FROM memory_state_buckets WHERE root_hex = ?`;
+/**
+ * User-content leaves for every memory, for building the state tree over data written before
+ * schema 0.11.0. System source keys (`__` prefix: search meta, label props) are not leaves.
+ */
+export const SQL_STATE_BACKFILL_SOURCE_MAPS = `SELECT m.namespace AS namespace, m.key AS memoryKey, sm.source_key AS sourceKey, sm.content_hash AS valueHash FROM source_maps sm JOIN memories m ON m._id = sm.memory_id WHERE sm.content_hash IS NOT NULL AND substr(sm.source_key, 1, 2) <> '__'`;
+
+/** Edge memories attached to edges incident to a node; node-memory clears delete these rows. */
+export const SQL_STATE_INCIDENT_EDGE_MEMORIES = `SELECT m.namespace AS namespace, m.key AS memoryKey FROM memories m JOIN edges e ON e._id = m.edge_id WHERE e.from_node_id = ? OR e.to_node_id = ?`;
+
+/** One `replace` mutation per memory, built from {@link SQL_STATE_BACKFILL_SOURCE_MAPS} rows. */
+export function stateTreeMutationsFromSourceMaps(
+  rows: ReadonlyArray<{
+    namespace: string;
+    memoryKey: string;
+    sourceKey: string;
+    valueHash: string;
+  }>,
+): StateTreeMutation[] {
+  const byMemory = new Map<string, StateTreeMutation>();
+  for (const r of rows) {
+    const id = `${r.namespace}\0${r.memoryKey}`;
+    const mutation = byMemory.get(id) ?? {
+      namespace: r.namespace,
+      memoryKey: r.memoryKey,
+      contentHashes: {},
+      replace: true,
+    };
+    mutation.contentHashes[r.sourceKey] = r.valueHash;
+    byMemory.set(id, mutation);
+  }
+  return [...byMemory.values()];
+}
+
 export const SQL_STATE_SOURCE_MAP_HASH = `SELECT content_hash AS contentHash FROM source_maps WHERE _id = ?`;
 
 export function bucketRootsFromRows(

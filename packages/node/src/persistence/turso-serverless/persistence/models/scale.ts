@@ -2,6 +2,7 @@ import {
   type AuditCommitRow,
   computeAuditCommitId,
   mapAuditCommitRow,
+  SQL_AUDIT_COMMIT_HEAD,
   SQL_GET_AUDIT_COMMIT,
   SQL_INSERT_AUDIT_COMMIT,
   SQL_LIST_AUDIT_COMMIT_CHILDREN,
@@ -27,6 +28,7 @@ import {
   diffStateEntries,
   parseStateEntryKey,
   planMemoryStateEntries,
+  SQL_STATE_BACKFILL_SOURCE_MAPS,
   SQL_STATE_BUCKET_ENTRIES,
   SQL_STATE_BUCKET_ROOTS,
   SQL_STATE_DELETE_BUCKET_ROOT,
@@ -35,6 +37,7 @@ import {
   SQL_STATE_ENTRIES_BY_NAMESPACES_PREFIX,
   SQL_STATE_GET_BUCKET,
   SQL_STATE_GET_SNAPSHOT,
+  SQL_STATE_INCIDENT_EDGE_MEMORIES,
   SQL_STATE_MEMORY_SOURCE_KEYS,
   SQL_STATE_PUT_BUCKET,
   SQL_STATE_PUT_SNAPSHOT,
@@ -45,6 +48,7 @@ import {
   type StateTreeMutation,
   stateBucketOf,
   stateEntryKey,
+  stateTreeMutationsFromSourceMaps,
 } from "../../../core/state-tree";
 import type { DbCtx } from "../context";
 import { ctxExec, ctxQueryAll, ctxQueryOne } from "../db";
@@ -187,6 +191,30 @@ export async function applyStateTreeMutations(
   return rehashTouchedBuckets(ctx, touched);
 }
 
+/** Builds state-tree leaves from existing `source_maps` (stores written before schema 0.11.0). */
+export async function backfillStateTree(ctx: DbCtx): Promise<{ stateRootHex?: string }> {
+  const rows = await ctxQueryAll<{
+    namespace: string;
+    memoryKey: string;
+    sourceKey: string;
+    valueHash: string;
+  }>(ctx, SQL_STATE_BACKFILL_SOURCE_MAPS);
+  return applyStateTreeMutations(ctx, stateTreeMutationsFromSourceMaps(rows));
+}
+
+/** Drops leaves of edge memories that a node-memory clear is about to cascade-delete. */
+export async function removeIncidentEdgeMemoryLeaves(ctx: DbCtx, nodeId: string): Promise<void> {
+  const edgeMemories = await ctxQueryAll<{ namespace: string; memoryKey: string }>(
+    ctx,
+    SQL_STATE_INCIDENT_EDGE_MEMORIES,
+    [nodeId, nodeId],
+  );
+  await applyStateTreeMutations(
+    ctx,
+    edgeMemories.map((m) => ({ ...m, contentHashes: {}, replace: true })),
+  );
+}
+
 /** Remap state-tree leaves when namespace paths change (ADR 0002). */
 export async function remapStateTreeNamespaces(
   ctx: DbCtx,
@@ -272,7 +300,12 @@ export async function diffStateRoots(
 
 export async function appendAuditCommit(
   ctx: DbCtx,
-  input: { parents: readonly string[]; stateRootHex: string; event: MemoryProvenanceEvent },
+  input: {
+    parents: readonly string[];
+    stateRootHex: string;
+    event: MemoryProvenanceEvent;
+    rootHex?: string;
+  },
 ): Promise<{ commitId: string }> {
   const commitId = computeAuditCommitId(input);
   await ctxExec(ctx, SQL_INSERT_AUDIT_COMMIT, [
@@ -281,8 +314,13 @@ export async function appendAuditCommit(
     JSON.stringify(input.parents),
     input.stateRootHex,
     canonicalJson(input.event),
+    input.rootHex ?? null,
   ]);
   return { commitId };
+}
+
+export async function getAuditCommitHeadId(ctx: DbCtx): Promise<string | undefined> {
+  return (await ctxQueryOne<{ commitId: string }>(ctx, SQL_AUDIT_COMMIT_HEAD))?.commitId;
 }
 
 export async function getAuditCommit(ctx: DbCtx, commitId: string) {

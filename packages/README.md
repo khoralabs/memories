@@ -100,7 +100,7 @@ ids.vectorFeature(sourceMapId)// vf_*
 7. `appendProvenanceEvent` — advances the linear hash chain; returns `{ root_hex }`
 8. Optional `appendContentOutbox` — raw text alongside the provenance row for point-in-time reconstruction (SQLite implements this)
 
-**Scale direction (ADR 0002):** Spec models optional `stateRootHex` (Prolly/MST), `auditCommitDag`, and `asyncSearchProjection`. sqlite/libsql/turso ship these at schema 0.11.0 (merge enqueues search projection, drains after commit; `root_hex` is the audit commit id); see [`../docs/adr/0002-prolly-state-root-and-audit.md`](../docs/adr/0002-prolly-state-root-and-audit.md).
+**Scale direction (ADR 0002):** Spec models optional `stateRootHex` (Prolly/MST), `auditCommitDag`, and `asyncSearchProjection`. sqlite/libsql/turso ship these at schema 0.11.0 (merge enqueues search projection, drains after commit; `root_hex` stays the linear chain link and each audit commit records it); see [`../docs/adr/0002-prolly-state-root-and-audit.md`](../docs/adr/0002-prolly-state-root-and-audit.md).
 
 ---
 

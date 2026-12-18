@@ -11,7 +11,7 @@ Package tags on each entry (`**@khoralabs/memories-***`) name which published pa
 
 ### Added
 
-- **@khoralabs/memories-node** — Schema **0.11.0** (sqlite, libsql, turso-serverless): `memory_search_index_outbox`, state-tree tables, `memory_audit_commits`. Adapters advertise `asyncSearchProjection` (merge enqueues search-meta/label-props and drains after commit), `stateRootHex` (256-bucket Merkle map over user content hashes; `getStateRootHex`, `applyStateTreeMutations`, `getMemoryContentAtStateRootHex`, `diffStateRoots`), and `auditCommitDag` (`appendAuditCommit`, `getAuditCommit`, `listAuditCommitChildren`; commit id replaces the linear chain link as `root_hex`).
+- **@khoralabs/memories-node** — Schema **0.11.0** (sqlite, libsql, turso-serverless): `memory_search_index_outbox`, state-tree tables, `memory_audit_commits`. Adapters advertise `asyncSearchProjection` (merge enqueues search-meta/label-props and drains after commit), `stateRootHex` (256-bucket Merkle map over user content hashes; `getStateRootHex`, `applyStateTreeMutations`, `getMemoryContentAtStateRootHex`, `diffStateRoots`), and `auditCommitDag` (`appendAuditCommit`, `getAuditCommit`, `getAuditCommitHeadId`, `listAuditCommitChildren`; each commit records the linear `root_hex` it was written with). The 0.11.0 migration backfills the state tree from existing source maps.
 - **@khoralabs/memories-spec** — `ApplyStateTreeMutations` op and `StateTreeMutation` shape in the `stateRootHex` module.
 
 - **docs** — ADR 0002 (Prolly `stateRootHex`, audit commit DAG, async search projection) and Diátaxis explanation `docs/explanation/state-root-and-audit.md`.
@@ -22,7 +22,7 @@ Package tags on each entry (`**@khoralabs/memories-***`) name which published pa
 
 ### Changed
 
-- **@khoralabs/memories-node** — Provenance `root_hex` on adapters is now the audit commit id (not `nextProvenanceRoot`); `mergeMemory` search projection is eventual-in-tx, drained before return.
+- **@khoralabs/memories-node** — `mergeMemory` search projection is eventual-in-tx, drained before return. Provenance `root_hex` remains the linear chain link; audit commit ids are stored separately.
 - **@khoralabs/memories-spec** — Documents linear provenance as the fallback path; ADR 0002 scale features are shipped on sqlite/libsql/turso.
 - **@khoralabs/memories-service** — `MemoriesServiceClientAuthProvider.applyAuth` accepts optional `{ path }` for request signing.
 - **@khoralabs/memories-spec** — Rebased logical Spec on TypeScript: public rename/delete namespace, suppress flag persistence ops, tipReplay reads on Reads/aggregate, `includeSuppressed` / `suppressed` fields, provenance `kind` in event shapes, content/graph facet outbox split.
