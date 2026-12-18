@@ -1,6 +1,6 @@
 {
   "name": "@khoralabs/memories-cli",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "description": "Agent-facing CLI for local memories stores (search, get, write, integrate-plan, skills).",
   "license": "MIT",
   "type": "module",
