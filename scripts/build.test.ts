@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import ts from "typescript";
 import {
   collectExportEntries,
   fixDeclarationSpecifiers,
@@ -77,6 +78,44 @@ describe("fixDeclarationSpecifiers", () => {
     expect(readFileSync(file, "utf8")).toBe(
       `export * from "../canonical.js";\nimport { cn } from "../lib/utils.js";\n`,
     );
+  });
+
+  test("emits specifiers that Node ESM can resolve", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "memories-nodenext-"));
+    const dist = path.join(dir, "dist");
+    mkdirSync(path.join(dist, "directory"), { recursive: true });
+    writeFileSync(path.join(dir, "package.json"), '{"type":"module"}');
+    writeFileSync(path.join(dist, "value.d.ts"), "export declare const value: number;");
+    writeFileSync(path.join(dist, "directory/index.d.ts"), "export type Example = string;");
+    const file = path.join(dist, "index.d.ts");
+    writeFileSync(
+      file,
+      [
+        '// Keep this example: export * from "./value";',
+        'export * from "./value";',
+        'export * from "@/directory";',
+        'export type Value = typeof import("./value").value;',
+        'export type ExampleAlias = import("./directory").Example;',
+        'export type Existing = typeof import("./value.js").value;',
+      ].join("\n"),
+    );
+    fixDeclarationSpecifiers(file, dist);
+    const rewritten = readFileSync(file, "utf8");
+    expect(rewritten).toContain('// Keep this example: export * from "./value";');
+    expect(rewritten).toContain('export * from "./value.js";');
+    expect(rewritten).toContain('export * from "./directory/index.js";');
+    fixDeclarationSpecifiers(file, dist);
+    expect(readFileSync(file, "utf8")).toBe(rewritten);
+
+    const consumer = path.join(dir, "consumer.mts");
+    writeFileSync(
+      consumer,
+      'import { value, type Example, type Value, type ExampleAlias } from "./dist/index.js";',
+    );
+    for (const mode of [ts.ModuleKind.Node16, ts.ModuleKind.NodeNext]) {
+      const program = ts.createProgram([consumer], { module: mode, noEmit: true, types: [] });
+      expect(ts.getPreEmitDiagnostics(program).map((d) => d.messageText)).toEqual([]);
+    }
   });
 });
 
