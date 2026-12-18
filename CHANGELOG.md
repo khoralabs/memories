@@ -11,6 +11,8 @@ Package tags on each entry (`**@khoralabs/memories-***`) name which published pa
 
 ### Added
 
+- **@khoralabs/memories-cli** — New package: `memories` Bun CLI (`search`, `get`, `namespaces`, `provenance`, `write`, `integrate-plan`, `skills install`) with bundled `memories` agent skills.
+- **@khoralabs/memories-agents** — `./integrator` exports `applyIntegratorPlanToMerge` and `filterMergeSliceEdgesToExistingMemories` (plan → merge without ToolLoop / AI SDK).
 - **@khoralabs/memories-node** — Schema **0.11.0** (sqlite, libsql, turso-serverless): `memory_search_index_outbox`, state-tree tables, `memory_audit_commits`. Adapters advertise `asyncSearchProjection` (merge enqueues search-meta/label-props and drains after commit), `stateRootHex` (256-bucket Merkle map over user content hashes; `getStateRootHex`, `applyStateTreeMutations`, `getMemoryContentAtStateRootHex`, `diffStateRoots`), and `auditCommitDag` (`appendAuditCommit`, `getAuditCommit`, `getAuditCommitHeadId`, `listAuditCommitChildren`; each commit records the linear `root_hex` it was written with). The 0.11.0 migration backfills the state tree from existing source maps.
 - **@khoralabs/memories-spec** — `ApplyStateTreeMutations` op and `StateTreeMutation` shape in the `stateRootHex` module.
 
