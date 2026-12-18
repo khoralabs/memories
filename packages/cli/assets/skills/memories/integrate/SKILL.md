@@ -21,4 +21,4 @@ You act as the memory integrator. Library instructions: `memoryIntegratorBaseIns
 3. **Apply** — `memories integrate-plan --namespace <ns> --key <new-key> --plan plan.json --text "<content>"`.
 4. Verify with `memories get` and `memories provenance`; report the new `rootHex`.
 
-For plain text with no links, use `memories write` instead.
+For plain text with no links, use `memories write` instead. Do not `write` over a key you integrated: it replaces the memory and drops its labels and edges.

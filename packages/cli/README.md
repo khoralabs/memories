@@ -28,7 +28,7 @@ memories --version
 | `MEMORIES_DB_KEY` | SQLCipher key |
 | `MEMORIES_CLI_ASSETS_DIR` | Override bundled skill assets root |
 
-Search is lexical-only. The store uses a minimal ontology (`Memory` node, `References` edge). `integrate-plan` applies an integrator plan via `applyIntegratorPlanToMerge` from `@khoralabs/memories-agents/integrator` — no model call.
+Search is lexical-only. Every command except `write` fails when the `--db` file does not exist. `get` omits system search-meta entries unless `--all` is passed. `write` replaces an existing memory's content, labels, and edges. The store uses a minimal ontology (`Memory` node, `References` edge). `integrate-plan` applies an integrator plan via `applyIntegratorPlanToMerge` from `@khoralabs/memories-agents/integrator` — no model call.
 
 ## Agent skill
 

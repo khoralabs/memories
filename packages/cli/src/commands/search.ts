@@ -1,17 +1,17 @@
 import { runStandardHybridMemorySearch } from "@khoralabs/memories-node/helpers/agent";
-import { boolFlag, type Flags, strFlag } from "../lib/argv.ts";
+import { boolFlag, type Flags, intFlag } from "../lib/argv.ts";
 import { requireFlag, resolveDb, resolveNamespace } from "../lib/config.ts";
 import { out } from "../lib/out.ts";
 import { openStore } from "../lib/store.ts";
 
 export async function handleSearch(flags: Flags): Promise<void> {
-  const { client, close } = openStore(resolveDb(flags));
+  const topK = intFlag(flags, "top-k");
+  const { client, close } = openStore(resolveDb(flags), { mustExist: true });
   try {
-    const topK = strFlag(flags, "top-k");
     const hits = await runStandardHybridMemorySearch(client, {
       namespace: resolveNamespace(flags),
       query: requireFlag(flags, "query"),
-      ...(topK !== undefined ? { topK: Number(topK) } : {}),
+      ...(topK !== undefined ? { topK } : {}),
     });
     out(
       boolFlag(flags, "json"),

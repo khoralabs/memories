@@ -8,6 +8,7 @@ const BOOLEAN = new Set([
   "f",
   "force",
   "json",
+  "all",
   "h",
   "help",
   "V",
@@ -40,4 +41,14 @@ export function boolFlag(flags: Flags, ...names: string[]): boolean {
 export function strFlag(flags: Flags, name: string): string | undefined {
   const v = flags[name];
   return typeof v === "string" && v.trim().length > 0 ? v.trim() : undefined;
+}
+
+/** Positive integer flag; `undefined` when absent, throws on anything else. */
+export function intFlag(flags: Flags, name: string): number | undefined {
+  const raw = strFlag(flags, name);
+  if (raw === undefined) return undefined;
+  if (!/^[1-9]\d*$/.test(raw)) {
+    throw new Error(`--${name} must be a positive integer (got "${raw}")`);
+  }
+  return Number(raw);
 }

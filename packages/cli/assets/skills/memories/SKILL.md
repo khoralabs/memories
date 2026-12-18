@@ -12,10 +12,10 @@ Operate a local memories SQLite store through the `memories` CLI. Every command 
 | Command | Use |
 |---------|-----|
 | `memories search --query "..." [--top-k N]` | Lexical search in a namespace |
-| `memories get --key <key>` | Read a memory's stored text |
+| `memories get --key <key> [--all]` | Read a memory's stored text (`--all` adds system search-meta entries) |
 | `memories namespaces` | List namespaces (with descriptions) |
 | `memories provenance [--limit N]` | Head `rootHex` + recent provenance chain |
-| `memories write --key <key> --text "..."` | Write plain text memory (label `Memory`, no edges) |
+| `memories write --key <key> --text "..."` | Write plain text memory (label `Memory`, no edges). Replaces an existing key's content, labels, and edges |
 | `memories integrate-plan --key <key> --plan plan.json [--text "..."]` | Apply a structured integrator plan |
 
 ## Role routing

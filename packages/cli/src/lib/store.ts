@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { MemoriesClientAsync } from "@khoralabs/memories-node";
 import { defineOntology, type LabelSchemaMap } from "@khoralabs/memories-node/ontology";
 import {
@@ -15,7 +16,16 @@ export const minimalOntology = defineOntology({
   edgeLabels: { References: emptyProps.describe("Default peer link.") },
 });
 
-export function openStore(dbPath: string, env = process.env) {
+/**
+ * Opens (and migrates) the store. With `mustExist`, a missing file is an error instead of a new
+ * empty database, so a mistyped `--db` on a read command fails loudly.
+ */
+export function openStore(
+  dbPath: string,
+  { mustExist = false }: { mustExist?: boolean } = {},
+  env = process.env,
+) {
+  if (mustExist && !existsSync(dbPath)) throw new Error(`database not found: ${dbPath}`);
   const sqlCipherKey = env[DB_KEY_ENV]?.trim();
   const db = openMemoriesDatabase(dbPath, sqlCipherKey ? { sqlCipherKey } : {});
   const client = new MemoriesClientAsync<LabelSchemaMap, LabelSchemaMap>(
