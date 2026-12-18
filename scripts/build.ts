@@ -15,6 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 
 export type PublishablePackage = {
   name: string;
@@ -101,25 +102,56 @@ export function collectExportEntries(pkgDir: string): string[] {
   return [...entries];
 }
 
-/**
- * tsc leaves .ts extensions and @/ aliases in .d.ts; fix those for npm consumers.
- * (Bun already emits clean JS.)
- */
+/** Normalize local declaration specifiers for Node ESM consumers. Bun handles the JS separately. */
 export function fixDeclarationSpecifiers(filePath: string, distRoot: string): void {
   const original = readFileSync(filePath, "utf8");
-  const rewritten = original.replace(
-    /(?<=(?:from\s+|import\s*\(\s*|import\s+)["'])([^"']+)(?=["'])/g,
-    (spec) => {
-      if (spec.startsWith("@/")) {
-        let rel = path.relative(path.dirname(filePath), path.join(distRoot, spec.slice(2)));
-        rel = rel.split(path.sep).join("/");
-        if (!rel.startsWith(".")) rel = `./${rel}`;
-        return `${rel.replace(/\.tsx?$/, "")}.js`;
+  const source = ts.createSourceFile(filePath, original, ts.ScriptTarget.Latest);
+  const edits: { start: number; end: number; replacement: string }[] = [];
+  const dir = path.dirname(filePath);
+
+  function visit(node: ts.Node): void {
+    const specifier =
+      ts.isImportDeclaration(node) || ts.isExportDeclaration(node)
+        ? node.moduleSpecifier
+        : ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument)
+          ? node.argument.literal
+          : ts.isExternalModuleReference(node)
+            ? node.expression
+            : undefined;
+    if (specifier && ts.isStringLiteral(specifier)) {
+      const spec = specifier.text;
+      const alias = spec.startsWith("@/");
+      if (
+        alias ||
+        spec.startsWith("./") ||
+        spec.startsWith("../") ||
+        spec === "." ||
+        spec === ".."
+      ) {
+        const target = alias ? path.join(distRoot, spec.slice(2)) : path.resolve(dir, spec);
+        let resolved: string | undefined;
+        if (/\.tsx?$/.test(spec)) resolved = target.replace(/(?:\.d)?\.tsx?$/, ".js");
+        else if (existsSync(`${target}.d.ts`)) resolved = `${target}.js`;
+        else if (existsSync(path.join(target, "index.d.ts")))
+          resolved = path.join(target, "index.js");
+        else if (alias) resolved = /\.[cm]?js$|\.json$/.test(spec) ? target : `${target}.js`;
+        if (resolved !== undefined) {
+          const relative = path.relative(dir, resolved).split(path.sep).join("/");
+          const replacement = JSON.stringify(
+            relative.startsWith("../") ? relative : `./${relative}`,
+          );
+          edits.push({ start: specifier.getStart(source), end: specifier.end, replacement });
+        }
       }
-      if (spec.startsWith(".") && /\.tsx?$/.test(spec)) return spec.replace(/\.tsx?$/, ".js");
-      return spec;
-    },
-  );
+    }
+    ts.forEachChild(node, visit);
+  }
+
+  visit(source);
+  let rewritten = original;
+  for (const { start, end, replacement } of edits.reverse()) {
+    rewritten = rewritten.slice(0, start) + replacement + rewritten.slice(end);
+  }
   if (rewritten !== original) writeFileSync(filePath, rewritten);
 }
 
